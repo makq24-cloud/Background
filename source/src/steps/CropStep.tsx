@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { AppState } from '../App';
-import { imageDataToCanvas, cropImageData, detectBoundingBox } from '../utils/imageUtils';
+import { imageDataToCanvas, cropImageData, detectBoundingBox, releaseCanvas } from '../utils/imageUtils';
 
 type Props = {
   state: AppState;
@@ -95,7 +95,10 @@ export default function TrimStep({ state, updateState, goToStep }: Props) {
     : 1;
 
   useEffect(() => {
-    if (img) srcCanvasRef.current = imageDataToCanvas(img);
+    if (!img) return;
+    const c = imageDataToCanvas(img);
+    srcCanvasRef.current = c;
+    return () => { releaseCanvas(c); if (srcCanvasRef.current === c) srcCanvasRef.current = null; };
   }, [img]);
 
   useEffect(() => {

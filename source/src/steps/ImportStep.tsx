@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Upload } from 'lucide-react';
 import { AppState } from '../App';
-import { loadImageFile, drawImageToCanvas, canvasToImageData, autoTrimEdges } from '../utils/imageUtils';
+import { loadImageFile, drawImageToCanvas, canvasToImageData, autoTrimEdges, releaseCanvas } from '../utils/imageUtils';
 
 type Props = {
   state: AppState;
@@ -33,7 +33,9 @@ export default function ImportStep({ state, updateState, goToStep }: Props) {
       const img = await loadImageFile(file);
       // Strip any thin upscaler/edge residue before it reaches the platen —
       // a no-op for clean images.
-      const imageData = autoTrimEdges(canvasToImageData(drawImageToCanvas(img)));
+      const tmp = drawImageToCanvas(img);
+      const imageData = autoTrimEdges(canvasToImageData(tmp));
+      releaseCanvas(tmp);
       // A phone that's short on memory can hand back a canvas that is
       // completely empty instead of the picture. Never carry on with that.
       if (isBlank(imageData)) throw new Error('the image came out blank (the phone may be low on memory)');

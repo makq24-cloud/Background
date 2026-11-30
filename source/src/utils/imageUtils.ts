@@ -8,6 +8,19 @@ export function canvasToImageData(canvas: HTMLCanvasElement): ImageData {
   return get2dContext(canvas).getImageData(0, 0, canvas.width, canvas.height);
 }
 
+/**
+ * Give a canvas's memory back right away. iPhone Safari caps the TOTAL
+ * memory of all canvases on a page (a full-size print canvas is ~120 MB of
+ * it) and doesn't free a canvas until garbage collection gets round to it —
+ * so a few leftover big canvases make the next one come out blank or crash
+ * the page. Shrinking it to 0×0 frees it immediately.
+ */
+export function releaseCanvas(c: HTMLCanvasElement | null | undefined) {
+  if (!c) return;
+  c.width = 0;
+  c.height = 0;
+}
+
 export function imageDataToCanvas(imageData: ImageData): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = imageData.width;
@@ -79,13 +92,21 @@ export function cropImageData(
   width: number,
   height: number
 ): ImageData {
-  // Native crop via drawImage — much faster than the JS pixel loop.
-  const target = document.createElement('canvas');
-  target.width = width;
-  target.height = height;
-  const src = imageDataToCanvas(imageData);
-  get2dContext(target).drawImage(src, x, y, width, height, 0, 0, width, height);
-  return canvasToImageData(target);
+  // Straight row copies: exact pixels, and no canvases (two full-size
+  // canvases per crop used to eat iPhone Safari's canvas memory budget).
+  x = Math.round(x); y = Math.round(y);
+  width = Math.max(1, Math.round(width)); height = Math.max(1, Math.round(height));
+  const out = new ImageData(width, height);
+  const sw = imageData.width, sh = imageData.height;
+  const x0 = Math.max(0, x), x1 = Math.min(sw, x + width);
+  if (x1 <= x0) return out;
+  for (let row = 0; row < height; row++) {
+    const sy = y + row;
+    if (sy < 0 || sy >= sh) continue;
+    const s = (sy * sw + x0) * 4;
+    out.data.set(imageData.data.subarray(s, s + (x1 - x0) * 4), (row * width + (x0 - x)) * 4);
+  }
+  return out;
 }
 
 export function detectBoundingBox(imageData: ImageData): { x: number; y: number; width: number; height: number } | null {
@@ -253,55 +274,71 @@ export function lanczosResize(src: ImageData, dstW: number, dstH: number): Image
   const { width: sw, height: sh, data: sd } = src;
   if (dstW === sw && dstH === sh) return cloneImageData(src);
 
-  // Premultiply alpha into a float buffer.
-  const srcPM = new Float32Array(sw * sh * 4);
-  for (let i = 0; i < sw * sh; i++) {
-    const a = sd[i * 4 + 3] / 255;
-    srcPM[i * 4]     = sd[i * 4]     * a;
-    srcPM[i * 4 + 1] = sd[i * 4 + 1] * a;
-    srcPM[i * 4 + 2] = sd[i * 4 + 2] * a;
-    srcPM[i * 4 + 3] = sd[i * 4 + 3];
-  }
-
-  // Pass 1 — horizontal: (sw x sh) -> (dstW x sh).
+  // Streaming, row-at-a-time version. The output is identical to a classic
+  // two-pass resize, but instead of holding the whole premultiplied source
+  // and the whole intermediate image in floating point (hundreds of MB at
+  // print size — enough to crash an iPhone tab), it keeps only the handful
+  // of horizontally-resampled rows the vertical filter currently needs.
   const colC = buildContributions(sw, dstW);
-  const tmp = new Float32Array(dstW * sh * 4);
-  for (let y = 0; y < sh; y++) {
-    const srcRow = y * sw * 4;
-    const tmpRow = y * dstW * 4;
+  const rowC = buildContributions(sh, dstH);
+
+  const pmRow = new Float32Array(sw * 4);
+  const cache = new Map<number, Float32Array>();
+  const spare: Float32Array[] = [];
+  const hRow = (y: number): Float32Array => {
+    let r = cache.get(y);
+    if (r) return r;
+    // Premultiply this one source row.
+    const base = y * sw * 4;
+    for (let x = 0; x < sw; x++) {
+      const i = base + x * 4;
+      const a = sd[i + 3] / 255;
+      const j = x * 4;
+      pmRow[j] = sd[i] * a; pmRow[j + 1] = sd[i + 1] * a;
+      pmRow[j + 2] = sd[i + 2] * a; pmRow[j + 3] = sd[i + 3];
+    }
+    r = spare.pop() ?? new Float32Array(dstW * 4);
     for (let x = 0; x < dstW; x++) {
       const c = colC[x];
-      let r = 0, g = 0, b = 0, a = 0;
+      let rr = 0, g = 0, b = 0, a = 0;
       for (let k = 0; k < c.idx.length; k++) {
-        const p = srcRow + c.idx[k] * 4;
+        const p = c.idx[k] * 4;
         const w = c.wts[k];
-        r += srcPM[p] * w; g += srcPM[p + 1] * w;
-        b += srcPM[p + 2] * w; a += srcPM[p + 3] * w;
+        rr += pmRow[p] * w; g += pmRow[p + 1] * w;
+        b += pmRow[p + 2] * w; a += pmRow[p + 3] * w;
       }
-      const tp = tmpRow + x * 4;
-      tmp[tp] = r; tmp[tp + 1] = g; tmp[tp + 2] = b; tmp[tp + 3] = a;
+      const tp = x * 4;
+      r[tp] = rr; r[tp + 1] = g; r[tp + 2] = b; r[tp + 3] = a;
     }
-  }
+    cache.set(y, r);
+    return r;
+  };
 
-  // Pass 2 — vertical: (dstW x sh) -> (dstW x dstH), un-premultiplied on write.
-  const rowC = buildContributions(sh, dstH);
   const out = new ImageData(dstW, dstH);
   const od = out.data;
-  for (let x = 0; x < dstW; x++) {
-    for (let y = 0; y < dstH; y++) {
-      const c = rowC[y];
-      let r = 0, g = 0, b = 0, a = 0;
-      for (let k = 0; k < c.idx.length; k++) {
-        const p = (c.idx[k] * dstW + x) * 4;
-        const w = c.wts[k];
-        r += tmp[p] * w; g += tmp[p + 1] * w;
-        b += tmp[p + 2] * w; a += tmp[p + 3] * w;
-      }
-      const op = (y * dstW + x) * 4;
+  const acc = new Float64Array(dstW * 4);
+  for (let y = 0; y < dstH; y++) {
+    const c = rowC[y];
+    const lo = c.idx.length ? c.idx[0] : 0;
+    // Recycle rows the filter has moved past.
+    for (const k of Array.from(cache.keys())) {
+      if (k < lo) { spare.push(cache.get(k)!); cache.delete(k); }
+    }
+    acc.fill(0);
+    for (let k = 0; k < c.idx.length; k++) {
+      const row = hRow(c.idx[k]);
+      const w = c.wts[k];
+      for (let i = 0; i < acc.length; i++) acc[i] += row[i] * w;
+    }
+    const ob = y * dstW * 4;
+    for (let x = 0; x < dstW; x++) {
+      const j = x * 4;
+      const a = acc[j + 3];
       const af = a / 255;
-      od[op]     = af > 0 ? clampByte(r / af) : 0;
-      od[op + 1] = af > 0 ? clampByte(g / af) : 0;
-      od[op + 2] = af > 0 ? clampByte(b / af) : 0;
+      const op = ob + j;
+      od[op]     = af > 0 ? clampByte(acc[j] / af) : 0;
+      od[op + 1] = af > 0 ? clampByte(acc[j + 1] / af) : 0;
+      od[op + 2] = af > 0 ? clampByte(acc[j + 2] / af) : 0;
       od[op + 3] = clampByte(a);
     }
   }

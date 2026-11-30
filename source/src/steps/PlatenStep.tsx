@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { AppState } from '../App';
-import { lanczosResize, imageDataToCanvas } from '../utils/imageUtils';
+import { lanczosResize, releaseCanvas } from '../utils/imageUtils';
 
 const TEMPLATES = [
   { name: 'Neato Regular',      short: 'Neato Reg',      label: '12"×16"', width: 3600, height: 4800 },
@@ -72,6 +72,7 @@ export default function PlatenStep({ state, updateState, goToStep }: Props) {
     c.height = src.height;
     c.getContext('2d')!.putImageData(src, 0, 0);
     srcCanvasRef.current = c;
+    return () => { releaseCanvas(c); if (srcCanvasRef.current === c) srcCanvasRef.current = null; };
   }, [src]);
 
   useEffect(() => {
@@ -331,17 +332,14 @@ export default function PlatenStep({ state, updateState, goToStep }: Props) {
 
   // --- Commit ---------------------------------------------------------------
   const proceed = () => {
-    const sc = srcCanvasRef.current;
-    if (!platen || !sc || rendering) return;
+    if (!platen || !src || rendering) return;
     setRendering(true);
     // Defer one tick so the button can paint its "Rendering…" state before the
     // Lanczos pass blocks the main thread.
     setTimeout(() => {
-      const out = document.createElement('canvas');
-      out.width = platen.width;
-      out.height = platen.height;
-      const ctx = out.getContext('2d')!;
-      ctx.clearRect(0, 0, out.width, out.height);
+      // Built straight into pixel memory — no full-size canvases. Each
+      // print-size canvas costs ~120 MB of iPhone Safari's limited canvas
+      // budget; three of them here used to crash the page on Continue.
 
       // Integer-aligned target size + position so the placed art has crisp
       // edges with no anti-aliased fringe.
@@ -350,24 +348,25 @@ export default function PlatenStep({ state, updateState, goToStep }: Props) {
       const ox = Math.round(pos.x);
       const oy = Math.round(pos.y);
 
-      if (tw === sc.width && th === sc.height) {
-        // Placed at native size — no resample at all, pixel-exact.
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(sc, ox, oy);
-      } else {
-        // Sharp Lanczos-3 up/downscale — replaces the browser's soft bicubic
-        // so logo edges and lettering stay clean at platen resolution.
-        const srcData = sc.getContext('2d')!.getImageData(0, 0, sc.width, sc.height);
-        const scaled = lanczosResize(srcData, tw, th);
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(imageDataToCanvas(scaled), ox, oy);
+      // Placed at native size: no resample, pixel-exact. Otherwise a sharp
+      // Lanczos-3 up/downscale so logo edges and lettering stay clean.
+      const placed = (tw === src.width && th === src.height) ? src : lanczosResize(src, tw, th);
+      const out = new ImageData(platen.width, platen.height);
+      // Copy the placed art in at (ox, oy), clipped to the platen.
+      const x0 = Math.max(0, ox), y0 = Math.max(0, oy);
+      const x1 = Math.min(platen.width, ox + tw), y1 = Math.min(platen.height, oy + th);
+      if (x1 > x0) {
+        for (let y = y0; y < y1; y++) {
+          const sStart = ((y - oy) * tw + (x0 - ox)) * 4;
+          out.data.set(placed.data.subarray(sStart, sStart + (x1 - x0) * 4), (y * platen.width + x0) * 4);
+        }
       }
 
       updateState({
         platenDimensions: platen,
         platenName: selectedTemplate,
         artPlacement: { x: ox, y: oy, w: tw, h: th, scale: tw / srcW },
-        canvasData: ctx.getImageData(0, 0, out.width, out.height),
+        canvasData: out,
         // Drop any prealpha buffer from a previous run — this new composite
         // must be what the Background step reprocesses, not the old layout.
         prealphaCanvas: null,

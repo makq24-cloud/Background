@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import type { EdgeMark } from '../utils/edgeMarks';
-import { imageDataToCanvas } from '../utils/imageUtils';
+import { imageDataToCanvas, releaseCanvas } from '../utils/imageUtils';
 
 type Backdrop = 'auto' | 'dark' | 'white' | 'checker' | 'custom';
 
@@ -75,6 +75,7 @@ export default function EdgeMarkReview({ image, marks, onRemoveAll, onKeep }: Pr
   const [customColor, setCustomColor] = useState('#888888');
 
   const srcCanvas = useMemo(() => imageDataToCanvas(image), [image]);
+  useEffect(() => () => releaseCanvas(srcCanvas), [srcCanvas]);
   const mark = selected === null ? null : marks.find(m => m.id === selected) ?? null;
 
   // Overview: the design, fitted, with every mark drawn fat and red.

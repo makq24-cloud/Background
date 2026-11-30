@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Download, Loader, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import UPNG from 'upng-js';
 import { AppState } from '../App';
-import { imageDataToCanvas, get2dContext } from '../utils/imageUtils';
+import { imageDataToCanvas, get2dContext, releaseCanvas } from '../utils/imageUtils';
 import { encodeDitheredPNG } from '../utils/ditherQuantize';
 import { findEdgeMarks, removeMarks, type EdgeMark } from '../utils/edgeMarks';
 import { edgeScanOpts } from '../utils/edgeScanOpts';
@@ -174,6 +174,7 @@ export default function ExportStep({ state, updateState, goToStep }: Props) {
     // Image (final by default; original if that mode is active and prealpha exists).
     const imgCanvas = imageDataToCanvas(sourceImg);
     ctx.drawImage(imgCanvas, 0, 0, cssW, cssH);
+    releaseCanvas(imgCanvas);
 
     // Mask mode: composite red tint over the original showing what got
     // removed during the alpha step.
@@ -247,6 +248,7 @@ export default function ExportStep({ state, updateState, goToStep }: Props) {
       const losslessBlob = await new Promise<Blob | null>((res) =>
         canvas.toBlob(res, 'image/png'),
       );
+      releaseCanvas(canvas);
       if (!losslessBlob) {
         alert('Failed to create image');
         setExporting(false);
