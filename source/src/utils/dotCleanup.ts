@@ -146,9 +146,55 @@ function distanceTransform(mask: Uint8Array, w: number, h: number): Float32Array
 // plus the largest) report 0.
 export type Isolation = Float32Array;
 
-export function computeIsolation(a: SpeckAnalysis, contentMinSize: number): Isolation {
+/** Pieces closer together than this (preview px) belong to one group. */
+export const GROUP_RADIUS = 12;
+
+export function computeIsolation(
+  a: SpeckAnalysis, contentMinSize: number, groupRadius: number = GROUP_RADIUS,
+): Isolation {
   const { width, height, labels, sizes, largestId } = a;
-  const isContent = (id: number) => id === largestId || sizes[id] >= contentMinSize;
+
+  // Group pieces that sit close together — the letters of a word, the parts
+  // of a logo, a cluster of stars. Each is small on its own, but together
+  // they are artwork, not stray dots. Done on a coarse grid (cell ≈ group
+  // radius) so it costs almost no memory even at full print size.
+  const cell = Math.max(2, Math.round(groupRadius));
+  const gw = Math.ceil(width / cell), gh = Math.ceil(height / cell);
+  const cellInk = new Int32Array(gw * gh);
+  const compCell = new Int32Array(sizes.length).fill(-1);
+  for (let p = 0; p < labels.length; p++) {
+    const l = labels[p];
+    if (l < 0) continue;
+    const c = Math.floor((p % width) / cell) + Math.floor(Math.floor(p / width) / cell) * gw;
+    cellInk[c]++;
+    if (compCell[l] < 0) compCell[l] = c;
+  }
+  const cellGroup = new Int32Array(gw * gh).fill(-1);
+  const groupInk: number[] = [];
+  const stack: number[] = [];
+  for (let c0 = 0; c0 < cellInk.length; c0++) {
+    if (!cellInk[c0] || cellGroup[c0] >= 0) continue;
+    const g = groupInk.length;
+    let total = 0;
+    cellGroup[c0] = g; stack.push(c0);
+    while (stack.length) {
+      const c = stack.pop()!;
+      total += cellInk[c];
+      const cx = c % gw, cy = (c / gw) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+        const n = ny * gw + nx;
+        if (cellInk[n] && cellGroup[n] < 0) { cellGroup[n] = g; stack.push(n); }
+      }
+    }
+    groupInk.push(total);
+  }
+  const inBigGroup = (id: number) => {
+    const c = compCell[id];
+    return c >= 0 && groupInk[cellGroup[c]] >= contentMinSize;
+  };
+  const isContent = (id: number) => id === largestId || sizes[id] >= contentMinSize || inBigGroup(id);
   const mask = new Uint8Array(width * height);
   for (let p = 0; p < labels.length; p++) {
     const l = labels[p];

@@ -12,7 +12,7 @@ import { runAlpha } from '../utils/alphaClient';
 import { imageDataToCanvas, cloneImageData } from '../utils/imageUtils';
 import {
   analyzeSpecks, removeSpecksInPlace, computeIsolation,
-  SURVEY_MIN, FRAGMENT_MAX, CONTENT_BIG,
+  SURVEY_MIN, FRAGMENT_MAX, CONTENT_BIG, GROUP_RADIUS,
 } from '../utils/dotCleanup';
 
 type Props = {
@@ -54,7 +54,9 @@ export default function AlphaStep({ state, updateState, goToStep }: Props) {
   const [colorMode, setColorMode] = useState<'solid' | 'c2a' | 'halftone'>('solid');
   // Color-to-alpha: how much artwork to hold fully solid (higher = less
   // wash-out). Passed to the engine inverted as the opacity threshold.
-  const [keepSolid, setKeepSolid] = useState(60);
+  // Color to Alpha's solid-interior setting. The slider was removed; this is
+  // the value it defaulted to, so results are unchanged.
+  const keepSolid = 60;
   // Halftone settings. lpi = dot frequency (15-60, lower = bigger dots);
   // screenAngle = screen rotation; halftoneFade = width of the dotted
   // transition band between knocked-out background and solid artwork.
@@ -343,7 +345,7 @@ export default function AlphaStep({ state, updateState, goToStep }: Props) {
     if (dotCleanup <= 0 || !previewSource) return img;
     const s = previewSource.width / img.width;
     const fullA = analyzeSpecks(img);
-    const fullIso = computeIsolation(fullA, CONTENT_BIG / (s * s));
+    const fullIso = computeIsolation(fullA, CONTENT_BIG / (s * s), GROUP_RADIUS / s);
     removeSpecksInPlace(img, fullA, fullIso, isolationMin / s, FRAGMENT_MAX / (s * s));
     return img;
   };
@@ -753,16 +755,6 @@ export default function AlphaStep({ state, updateState, goToStep }: Props) {
               onChange={e => { setSoftness(parseInt(e.target.value)); updateState({ alphaUserTuned: true }); }}
               className="flex-1 accent-blue-500" />
             <span className="font-mono text-blue-400 text-sm w-8 text-right tabular-nums">{softness}</span>
-          </div>
-        )}
-
-        {colorMode === 'c2a' && (
-          <div className="flex items-center gap-3">
-            <label className="text-sm font-semibold w-24 shrink-0">Keep Solid</label>
-            <input type="range" min="0" max="100" value={keepSolid}
-              onChange={e => { setKeepSolid(parseInt(e.target.value)); updateState({ alphaUserTuned: true }); }}
-              className="flex-1 accent-blue-500" />
-            <span className="font-mono text-blue-400 text-sm w-8 text-right tabular-nums">{keepSolid}</span>
           </div>
         )}
 
