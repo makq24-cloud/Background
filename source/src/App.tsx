@@ -63,6 +63,57 @@ function App() {
   const hydratedRef = useRef(false);
   const mainRef = useRef<HTMLElement>(null);
 
+  // ── Auto-update ───────────────────────────────────────────────────────────
+  // A home-screen web app keeps the version it first loaded in memory and
+  // never re-fetches it. Whenever the app is opened or brought back to the
+  // front, ask the server which build is current (bypassing every cache). If
+  // it differs: reload straight away when nothing is in progress, otherwise
+  // offer a one-tap reload so no work is lost.
+  const [updateReady, setUpdateReady] = useState<string | null>(null);
+  useEffect(() => {
+    const running = document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/index-"]')
+      ?.getAttribute('src')?.split('/').pop();
+    if (!running) return;
+    let busy = false;
+    const check = async () => {
+      if (busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      try {
+        const res = await fetch(`${import.meta.env.BASE_URL}?check=${Date.now()}`, { cache: 'no-store' });
+        const html = await res.text();
+        const live = html.match(/assets\/(index-[A-Za-z0-9_-]+\.js)/)?.[1];
+        if (live && live !== running) setUpdateReady(live);
+      } catch { /* offline: try again next time */ }
+      busy = false;
+    };
+    check();
+    const onVis = () => { if (document.visibilityState === 'visible') check(); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', check);
+    const t = window.setInterval(check, 10 * 60 * 1000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', check);
+      window.clearInterval(t);
+    };
+  }, []);
+  useEffect(() => {
+    // Nothing loaded yet: safe to reload without asking.
+    // Only try once per new version, so a stale cache can never loop.
+    let tried: string | null = null;
+    try { tried = sessionStorage.getItem('updateTried'); } catch { /* ignore */ }
+    if (updateReady && tried !== updateReady &&
+        state.currentStep === 1 && state.queuedImages.length === 0 && !state.sourceImage) {
+      applyUpdate(updateReady);
+    }
+  }, [updateReady, state.currentStep, state.queuedImages.length, state.sourceImage]);
+
+  // Load the new version from a fresh URL so no cache can hand back the old one.
+  function applyUpdate(live: string) {
+    try { sessionStorage.setItem('updateTried', live); } catch { /* ignore */ }
+    window.location.replace(`${import.meta.env.BASE_URL}?v=${encodeURIComponent(live)}`);
+  }
+
   // Each step is its own screen — reset scroll to the top on every step
   // change so a step never opens scrolled halfway down.
   useEffect(() => {
@@ -152,6 +203,13 @@ function App() {
 
   return (
     <div className="h-[100dvh] bg-gray-900 text-gray-100 flex flex-col overflow-hidden">
+      {updateReady && (
+        <button onClick={() => applyUpdate(updateReady)}
+          className="w-full bg-blue-600 text-white text-sm font-semibold py-2 px-4"
+          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)' }}>
+          New version available — tap to update (your queue is saved)
+        </button>
+      )}
       <header
         className="bg-gray-800 border-b border-gray-700 px-4 sm:px-6"
         style={{
@@ -246,6 +304,9 @@ function App() {
             <CropStep state={state} updateState={updateState} goToStep={goToStep} />
           )}
         </div>
+        {state.currentStep === 1 && (
+          <p className="text-center text-[11px] text-gray-500 pb-3">Version {__BUILD_TIME__}</p>
+        )}
       </main>
     </div>
   );
