@@ -253,6 +253,9 @@ function App() {
 
           <div className="flex-1 text-center font-semibold truncate">
             {STEP_LABEL[state.currentStep]}
+            {state.currentStep === 1 && (
+              <div className="text-[11px] font-normal text-gray-400 leading-tight">Version {__BUILD_TIME__}</div>
+            )}
           </div>
 
           {state.queuedImages.length > 0 ? (
@@ -304,9 +307,6 @@ function App() {
             <CropStep state={state} updateState={updateState} goToStep={goToStep} />
           )}
         </div>
-        {state.currentStep === 1 && (
-          <p className="text-center text-[11px] text-gray-500 pb-3">Version {__BUILD_TIME__}</p>
-        )}
       </main>
     </div>
   );
