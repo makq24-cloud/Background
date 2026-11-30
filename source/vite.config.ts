@@ -8,7 +8,7 @@ export default defineConfig({
   // Shown in the corner of the Import screen so it's easy to tell which
   // version a phone is running.
   define: {
-    __BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 10)),
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' · ') + ' UTC'),
   },
   build: {
     target: 'es2020',
