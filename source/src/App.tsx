@@ -256,7 +256,7 @@ function App() {
           <div className="flex-1 text-center font-semibold truncate">
             {STEP_LABEL[state.currentStep]}
             {state.currentStep === 1 && (
-              <div className="text-[11px] font-normal text-gray-400 leading-tight">Version {__BUILD_TIME__}</div>
+              <div className="text-[11px] font-normal text-gray-400 leading-tight">Version {new Date(__BUILD_TIME__).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div>
             )}
           </div>
 
