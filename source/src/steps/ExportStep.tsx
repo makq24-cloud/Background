@@ -209,8 +209,34 @@ export default function ExportStep({ state, updateState, goToStep }: Props) {
     URL.revokeObjectURL(url);
   };
 
+  // ── Final print check ────────────────────────────────────────────────────
+  // Runs on the FINISHED file only, however it was made (removal, already
+  // transparent, skip, trim…). Every known print problem is listed here, and
+  // exporting with any of them still present needs an explicit confirm.
+  const checks = [
+    {
+      label: 'Invisible film (prints as a faint box)',
+      bad: (invisibleLeft ?? 0) > 0,
+      detail: invisibleLeft ? `${invisibleLeft.toLocaleString()} pixels` : '',
+    },
+    {
+      label: 'Stray lines along the edges',
+      bad: edgeMarks.length > 0,
+      detail: edgeMarks.length ? `${edgeMarks.length} found` : '',
+    },
+    {
+      label: 'Faint background cut off at an edge',
+      bad: hazeEdges.length > 0,
+      detail: hazeEdges.map(e => e.side).join(', '),
+    },
+  ];
+  const problems = checks.filter(c => c.bad).length;
+  const [confirmExport, setConfirmExport] = useState(false);
+
   const exportImage = async () => {
     if (!state.canvasData) return;
+    if (problems > 0 && !confirmExport) { setConfirmExport(true); return; }
+    setConfirmExport(false);
 
     setExporting(true);
     setExportProgress(30);
@@ -577,6 +603,41 @@ export default function ExportStep({ state, updateState, goToStep }: Props) {
                 </div>
                 <div className="w-full bg-gray-700 rounded-full h-1.5">
                   <div className="bg-blue-500 h-1.5 rounded-full transition-all" style={{ width: `${exportProgress}%` }} />
+                </div>
+              </div>
+            )}
+
+            <div className={`rounded-lg border px-3 py-2.5 ${problems ? 'bg-amber-950 border-amber-900/70' : 'bg-emerald-950 border-emerald-800/70'}`}>
+              <p className={`text-sm font-semibold mb-1.5 ${problems ? 'text-amber-200' : 'text-emerald-200'}`}>
+                {problems ? `Print check: ${problems} ${problems === 1 ? 'problem' : 'problems'}` : 'Print check: all clear'}
+              </p>
+              <ul className="space-y-1">
+                {checks.map(c => (
+                  <li key={c.label} className="flex items-center gap-2 text-xs">
+                    {c.bad
+                      ? <AlertTriangle size={14} className="text-amber-300 shrink-0" />
+                      : <CheckCircle2 size={14} className="text-emerald-300 shrink-0" />}
+                    <span className={c.bad ? 'text-amber-100' : 'text-gray-300'}>{c.label}</span>
+                    {c.bad && c.detail && <span className="text-amber-400/80 ml-auto">{c.detail}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {confirmExport && (
+              <div className="rounded-lg border border-amber-700 bg-amber-900/40 px-3 py-3 space-y-2">
+                <p className="text-amber-100 text-sm font-semibold">
+                  This file still has {problems} print {problems === 1 ? 'problem' : 'problems'}. Export anyway?
+                </p>
+                <div className="flex gap-2">
+                  <button onClick={exportImage}
+                    className="flex-1 py-2 rounded bg-amber-500 hover:bg-amber-400 text-amber-950 text-sm font-semibold">
+                    Export anyway
+                  </button>
+                  <button onClick={() => setConfirmExport(false)}
+                    className="flex-1 py-2 rounded border border-gray-600 text-gray-200 text-sm">
+                    Go back
+                  </button>
                 </div>
               </div>
             )}
