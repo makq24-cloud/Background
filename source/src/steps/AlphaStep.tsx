@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { ZoomIn, ZoomOut, Pipette, Maximize2 } from 'lucide-react';
+import { ZoomIn, ZoomOut, Pipette, Maximize2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { AppState } from '../App';
 import EdgeMarkReview from '../components/EdgeMarkReview';
 import { findEdgeMarks, removeMarks, type EdgeMark } from '../utils/edgeMarks';
@@ -379,11 +379,17 @@ export default function AlphaStep({ state, updateState, goToStep }: Props) {
       if (a === 0) clear++;
       else if (a < 250) { partial++; if (a <= 8) ghost++; }
     }
+    // Exact count (every pixel) of the invisible film, so the verdict shown
+    // is never a guess from a sample.
+    let film = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0 && d[i] <= 8) film++;
+    void ghost;
     return {
       // Any real transparency counts: a JPEG or flattened PNG has none at all,
       // while an export with only a rough transparent border has ~2%.
       already: clear / n >= 0.002 && (clear + partial) / n >= 0.005,
-      ghostFrac: ghost / n,
+      ghostFrac: film / total,
+      film,
     };
   }, [state.croppedImage, state.sourceImage]);
   const [forceRemoval, setForceRemoval] = useState(false);
@@ -570,10 +576,22 @@ export default function AlphaStep({ state, updateState, goToStep }: Props) {
         )}
         <div className="bg-gray-800 rounded-lg p-4">
           <h2 className="text-xl font-bold">Already transparent</h2>
-          <p className="text-gray-400 text-sm mt-1">
-            Skipping background removal. We'll clean{ghostPct > 0 ? ` ${ghostPct}% invisible pixels` : ' it up'} and check the edges.
-          </p>
+          <p className="text-gray-400 text-sm mt-1">Background removal skipped.</p>
         </div>
+        {transparency && transparency.film > 0 ? (
+          <div className="flex items-start gap-2 px-3 py-3 bg-amber-950 border border-amber-900/70 rounded-lg">
+            <AlertTriangle size={18} className="text-amber-300 mt-0.5 shrink-0" />
+            <div>
+              <p className="text-amber-200 text-sm font-semibold">Problem found: invisible film on {ghostPct > 0 ? `${ghostPct}%` : 'part'} of the image</p>
+              <p className="text-amber-400/80 text-xs mt-0.5">It can print as a faint box or lines. Check &amp; continue removes it.</p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-start gap-2 px-3 py-3 bg-emerald-950 border border-emerald-800/70 rounded-lg">
+            <CheckCircle2 size={18} className="text-emerald-300 mt-0.5 shrink-0" />
+            <p className="text-emerald-200 text-sm font-semibold">No invisible film in this file</p>
+          </div>
+        )}
         <button onClick={commitInspectOnly} disabled={!sourceImg || committing}
           className="w-full py-3 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 rounded-lg font-semibold transition">
           Check &amp; continue
