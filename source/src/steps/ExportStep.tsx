@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { Download, Loader, AlertTriangle } from 'lucide-react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { Download, Loader, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import UPNG from 'upng-js';
 import { AppState } from '../App';
 import { imageDataToCanvas, get2dContext } from '../utils/imageUtils';
@@ -29,6 +29,24 @@ export default function ExportStep({ state, updateState, goToStep }: Props) {
   // prints as a visible line on fabric. Offer to fade it out.
   const [hazeEdges, setHazeEdges] = useState<HazeEdge[]>([]);
   const [hazeDismissed, setHazeDismissed] = useState(false);
+
+  // Independent check of the FINAL file: any pixels left at 1-8 opacity
+  // (invisible on screen, but they print as a faint film with hard edges)?
+  const invisibleLeft = useMemo(() => {
+    const c = state.canvasData;
+    if (!c) return null;
+    let n = 0;
+    for (let i = 3; i < c.data.length; i += 4) if (c.data[i] > 0 && c.data[i] <= 8) n++;
+    return n;
+  }, [state.canvasData]);
+  const clearInvisible = () => {
+    const c = state.canvasData;
+    if (!c) return;
+    const out = new ImageData(new Uint8ClampedArray(c.data), c.width, c.height);
+    const d = out.data;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] <= 8) { d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = 0; }
+    updateState({ canvasData: out });
+  };
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   // 'lossless' = exact pixels (default — never posterizes). 'compressed' =
@@ -389,6 +407,31 @@ export default function ExportStep({ state, updateState, goToStep }: Props) {
           <button onClick={() => setEdgeDismissed(true)}
             className="px-2 py-1.5 text-amber-400/70 hover:text-amber-200 text-xs transition shrink-0">
             Keep
+          </button>
+        </div>
+      )}
+
+      {invisibleLeft === 0 && (
+        <div className="flex items-start gap-2 px-3 py-2.5 bg-emerald-950 border border-emerald-800/70 rounded-lg">
+          <CheckCircle2 size={17} className="text-emerald-300 mt-0.5 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-emerald-200 text-sm font-semibold">No invisible film in this file</p>
+            <p className="text-emerald-400/80 text-xs mt-0.5">
+              {state.cleanedInvisible ? `Cleaned ${state.cleanedInvisible}% of the image. ` : ''}Checked every pixel of the final file.
+            </p>
+          </div>
+        </div>
+      )}
+      {invisibleLeft !== null && invisibleLeft > 0 && (
+        <div className="flex items-start gap-2 px-3 py-2.5 bg-amber-950 border border-amber-900/70 rounded-lg">
+          <AlertTriangle size={17} className="text-amber-300 mt-0.5 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-amber-200 text-sm font-semibold">Invisible film still in this file</p>
+            <p className="text-amber-400/80 text-xs mt-0.5">{invisibleLeft.toLocaleString()} near-invisible pixels can print as a faint box.</p>
+          </div>
+          <button onClick={clearInvisible}
+            className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-amber-950 rounded text-xs font-semibold transition shrink-0">
+            Clean
           </button>
         </div>
       )}

@@ -393,9 +393,12 @@ export default function AlphaStep({ state, updateState, goToStep }: Props) {
     if (!sourceImg || committing) return;
     const finished = cloneImageData(sourceImg);
     const d = finished.data;
+    let cleared = 0;
     for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] > 0 && d[i + 3] <= 8) cleared++;
       if (d[i + 3] <= 8) { d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = 0; }
     }
+    updateState({ cleanedInvisible: Math.round((cleared / (d.length / 4)) * 1000) / 10 });
     const [r, g, b] = hexToRgb(targetColor);
     let marks: EdgeMark[] = [];
     try { marks = findEdgeMarks(finished, edgeScanOpts(state)).marks; } catch { marks = []; }
@@ -416,6 +419,7 @@ export default function AlphaStep({ state, updateState, goToStep }: Props) {
 
   const proceed = async () => {
     if (!sourceImg || committing) return;
+    updateState({ cleanedInvisible: null });
     setCommitting(true);
     const [r, g, b] = hexToRgb(targetColor);
 

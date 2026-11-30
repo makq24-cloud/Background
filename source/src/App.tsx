@@ -23,6 +23,8 @@ export type AppState = {
     alphaContrast: number;
   };
   alphaUserTuned: boolean;
+  /** % of the image that was invisible film and got cleared (already-transparent path). */
+  cleanedInvisible?: number | null;
   queuedImages: File[];
   currentImageIndex: number;
 };
