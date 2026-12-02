@@ -54,9 +54,10 @@ export default function AlphaStep({ state, updateState, goToStep }: Props) {
   const [colorMode, setColorMode] = useState<'solid' | 'c2a' | 'halftone'>('solid');
   // Color-to-alpha: how much artwork to hold fully solid (higher = less
   // wash-out). Passed to the engine inverted as the opacity threshold.
-  // Color to Alpha's solid-interior setting. The slider was removed; this is
-  // the value it defaulted to, so results are unchanged.
-  const keepSolid = 60;
+  // Color to Alpha's old "Keep Solid" setting, now fixed at 0 = true color to
+  // alpha: composited back onto the removed colour it reproduces the original
+  // exactly. (60, the old slider default, visibly shifts colours.)
+  const keepSolid = 0;
   // Halftone settings. lpi = dot frequency (15-60, lower = bigger dots);
   // screenAngle = screen rotation; halftoneFade = width of the dotted
   // transition band between knocked-out background and solid artwork.
